@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simple AI Search</title>
+    <!-- Tailwind CSS for modern styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+            color: #1f2937;
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen p-4">
+    <div class="w-full max-w-2xl bg-white rounded-xl shadow-lg p-6 md:p-8">
+        <!-- App Title -->
+        <h1 class="text-3xl font-bold text-center text-gray-800 mb-6">
+            Simple AI Search
+        </h1>
+        
+        <!-- Search and Ask section -->
+        <div class="flex flex-col items-center gap-4 mb-8">
+            <textarea
+                id="promptInput"
+                placeholder="Type your question here..."
+                rows="4"
+                class="w-full p-4 text-gray-700 bg-gray-100 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-colors"
+            ></textarea>
+            <button
+                id="askButton"
+                class="w-full sm:w-auto px-6 py-3 bg-blue-600 text-white font-medium rounded-lg shadow-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-opacity-50 transition-colors"
+            >
+                Ask
+            </button>
+        </div>
+
+        <!-- Result section -->
+        <div id="resultsContainer" class="hidden">
+            <h2 class="text-xl font-semibold mb-4 text-gray-800">Answer:</h2>
+            <div id="loadingIndicator" class="hidden text-center text-gray-500 italic">
+                Generating response...
+            </div>
+            <div id="resultContent" class="prose max-w-none p-4 bg-gray-50 rounded-lg border border-gray-200">
+                <!-- AI-generated content will be inserted here -->
+            </div>
+        </div>
+
+        <!-- Message box for errors or status updates -->
+        <div id="messageBox" class="hidden mt-4 p-4 rounded-lg text-sm transition-opacity duration-300"></div>
+    </div>
+
+    <script>
+        // DOM element references
+        const promptInput = document.getElementById('promptInput');
+        const askButton = document.getElementById('askButton');
+        const resultsContainer = document.getElementById('resultsContainer');
+        const loadingIndicator = document.getElementById('loadingIndicator');
+        const resultContent = document.getElementById('resultContent');
+        const messageBox = document.getElementById('messageBox');
+
+        // Main event listener for the button
+        askButton.addEventListener('click', async () => {
+            const prompt = promptInput.value.trim();
+            if (!prompt) {
+                showMessage('Please enter a question.', 'error');
+                return;
+            }
+
+            // Show the results container and loading state
+            resultsContainer.classList.remove('hidden');
+            loadingIndicator.classList.remove('hidden');
+            resultContent.innerHTML = '';
+            
+            // Disable the button to prevent multiple clicks
+            askButton.disabled = true;
+
+            try {
+                let chatHistory = [];
+                chatHistory.push({ role: "user", parts: [{ text: prompt }] });
+                const payload = { contents: chatHistory };
+                
+                // Use the specified model and empty API key
+                const apiKey = ""; 
+                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+
+                let response;
+                let retries = 0;
+                const maxRetries = 5;
+                const baseDelay = 1000;
+
+                while (retries < maxRetries) {
+                    try {
+                        response = await fetch(apiUrl, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(payload)
+                        });
+
+                        if (response.ok) {
+                            break; // Success, exit loop
+                        }
+
+                        // Handle rate limiting (429 Too Many Requests)
+                        if (response.status === 429) {
+                            const delay = baseDelay * Math.pow(2, retries) + Math.floor(Math.random() * 500);
+                            await new Promise(resolve => setTimeout(resolve, delay));
+                            retries++;
+                        } else {
+                            throw new Error(`API Error: ${response.statusText}`);
+                        }
+                    } catch (error) {
+                        if (retries === maxRetries - 1) {
+                            throw error; // Throw after max retries
+                        }
+                        const delay = baseDelay * Math.pow(2, retries) + Math.floor(Math.random() * 500);
+                        await new Promise(resolve => setTimeout(resolve, delay));
+                        retries++;
+                    }
+                }
+
+                if (!response || !response.ok) {
+                    throw new Error("Failed to get a response after multiple retries.");
+                }
+
+                const result = await response.json();
+                
+                // Check if the response has valid content
+                if (result.candidates && result.candidates.length > 0 &&
+                    result.candidates[0].content && result.candidates[0].content.parts &&
+                    result.candidates[0].content.parts.length > 0) {
+                    
+                    const text = result.candidates[0].content.parts[0].text;
+                    resultContent.innerHTML = marked.parse(text); // Use a markdown library if available for better formatting
+                    
+                } else {
+                    showMessage('No valid response from the model. Please try a different query.', 'error');
+                }
+
+            } catch (error) {
+                showMessage(`An error occurred: ${error.message}`, 'error');
+                console.error("Fetch error:", error);
+            } finally {
+                // Hide loading indicator and re-enable button
+                loadingIndicator.classList.add('hidden');
+                askButton.disabled = false;
+            }
+        });
+
+        // Function to show a message box
+        function showMessage(message, type = 'info') {
+            messageBox.textContent = message;
+            messageBox.classList.remove('hidden', 'bg-red-100', 'text-red-800', 'bg-blue-100', 'text-blue-800');
+            
+            if (type === 'error') {
+                messageBox.classList.add('bg-red-100', 'text-red-800');
+            } else {
+                messageBox.classList.add('bg-blue-100', 'text-blue-800');
+            }
+        }
+    </script>
+    <!-- Marked.js for markdown parsing -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+</body>
+</html>
